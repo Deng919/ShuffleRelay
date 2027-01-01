@@ -4,6 +4,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
+from functools import cache
 from pathlib import Path
 import re
 import subprocess
@@ -93,6 +94,29 @@ def player_process(hwnd: int, executable: Path) -> bool:
         process.Close()
 
 
+def main_window(executable: Path) -> int | None:
+    for hwnd in windows():
+        if win32gui.GetClassName(hwnd) != "TXGuiFoundation":
+            continue
+        with system_dpi():
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        if right - left >= 820 and bottom - top >= 540 and player_process(hwnd, executable):
+            return hwnd
+    return None
+
+
+def current_title() -> str:
+    hwnd = main_window(find_player())
+    return win32gui.GetWindowText(hwnd).strip() if hwnd else ""
+
+
+@cache
+def queue_recognizer():
+    from rapidocr_onnxruntime import RapidOCR
+
+    return RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
+
+
 @contextmanager
 def system_dpi():
     previous = USER.SetThreadDpiAwarenessContext(ctypes.c_void_p(-2))
@@ -140,18 +164,15 @@ class QQMusic:
         time.sleep(0.65)
         end = time.monotonic() + 12
         while time.monotonic() < end:
-            for hwnd in windows():
-                if win32gui.GetClassName(hwnd) != "TXGuiFoundation" or win32gui.IsIconic(hwnd):
-                    continue
-                left, top, right, bottom = win32gui.GetWindowRect(hwnd)
-                if right - left >= 820 and bottom - top >= 540 and player_process(hwnd, self.executable):
-                    self.main = hwnd
-                    if win32gui.GetForegroundWindow() != hwnd:
-                        try:
-                            win32gui.SetForegroundWindow(hwnd)
-                        except (OSError, pywintypes.error):
-                            pass
-                    return
+            hwnd = main_window(self.executable)
+            if hwnd and not win32gui.IsIconic(hwnd):
+                self.main = hwnd
+                if win32gui.GetForegroundWindow() != hwnd:
+                    try:
+                        win32gui.SetForegroundWindow(hwnd)
+                    except (OSError, pywintypes.error):
+                        pass
+                return
             time.sleep(0.25)
         raise PlaybackError("找不到 QQ 音乐主窗口。请打开桌面端后重试。")
 
@@ -269,17 +290,47 @@ class QQMusic:
                 return
         raise PlaybackError("当前页面无法核实为「试听列表」，已暂停。")
 
-    def reset_queue(self) -> None:
+    def queue_panel(self) -> int:
         queue = self.popup("播放队列")
         if not queue:
             self.click_control(self.main, "queue", "bottom", "找不到「播放队列」。")
-            queue = self.popup("播放队列")
+            for _ in range(5):
+                queue = self.popup("播放队列")
+                if queue:
+                    break
+                time.sleep(0.15)
         if not queue:
             raise PlaybackError("QQ 音乐没有打开播放队列。")
+        return queue
+
+    def reset_queue(self) -> None:
+        queue = self.queue_panel()
         if not self.locate(queue, "queue_empty", "popup"):
             self.click_control(queue, "queue_clear", "popup", "找不到清空播放队列的按钮。")
             if not self.locate(queue, "queue_empty", "popup"):
                 raise PlaybackError("QQ 音乐未显示播放队列已清空。")
+
+    def queue_count(self, expected: int) -> int | None:
+        queue = self.queue_panel()
+        recognizer = queue_recognizer()
+        counts = []
+        for _ in range(3):
+            image = capture(queue)
+            y0, y1, x0, x1 = (round(v * self.scale) for v in (86, 129, 12, 190))
+            crop = image[y0:y1, x0:x1]
+            if not crop.size:
+                return None
+            scaled = cv2.resize(255 - crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+            lines, _ = recognizer(cv2.cvtColor(scaled, cv2.COLOR_GRAY2BGR), use_det=False, use_cls=False)
+            for _, value, confidence in lines or ():
+                match = re.fullmatch(r"共\s*([\d,]+)\s*首歌曲", value.strip())
+                if match and float(confidence) >= 0.62:
+                    counts.append(int(match[1].replace(",", "")))
+                    break
+            if len(counts) >= 2 and counts[-1] == counts[-2] == expected:
+                return expected
+            time.sleep(0.25)
+        return counts[-1] if len(counts) >= 2 and counts[-1] == counts[-2] else None
 
     def play(self, commands: Sequence[list[str]]) -> None:
         for command in commands:
