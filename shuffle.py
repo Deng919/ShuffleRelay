@@ -69,6 +69,7 @@ def start_round(folder: Path, report) -> list[Path]:
 def main() -> None:
     app = tk.Tk()
     app.title("QQ 音乐 · 本地随机播放")
+    app.iconbitmap(str(Path(__file__).with_name("shuffle.ico")))
     app.geometry("690x450")
     app.minsize(585, 370)
     app.option_add("*Font", ("Microsoft YaHei UI", 10))
