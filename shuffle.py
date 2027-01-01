@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
+import sys
 import tempfile
 from threading import Thread
 import tkinter as tk
@@ -25,9 +26,14 @@ from shuffle_order import (
 
 
 DEFAULT_LIBRARY = Path.home() / "Music"
-SETTINGS_FILE = Path(__file__).with_name("settings.json")
-RECENT_FILE = Path(__file__).with_name("recent.json")
-ROUND_FILE = Path(__file__).with_name("round.json")
+APP_DIR = Path(__file__).parent
+DATA_DIR = (
+    Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "ShuffleRelay"
+    if getattr(sys, "frozen", False) else APP_DIR
+)
+SETTINGS_FILE = DATA_DIR / "settings.json"
+RECENT_FILE = DATA_DIR / "recent.json"
+ROUND_FILE = DATA_DIR / "round.json"
 AUDIO_EXTENSIONS = frozenset("""
     .mp3 .flac .wav .m4a .aac .ogg .opus .wma .ape .aif .aiff .mpc
     .mflac .mgg .mmp4 .qmc0 .qmc2 .qmc3 .qmc4 .qmc6 .qmc8 .qmcflac .qsc3 .tkm
@@ -42,6 +48,7 @@ def read_json(path: Path, default):
 
 
 def save_json(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -317,7 +324,7 @@ def edit_weights(parent, folder: Path, settings: ShuffleSettings) -> ShuffleSett
 def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
     app = tk.Tk()
     app.title("ShuffleRelay · QQ 音乐")
-    app.iconbitmap(str(Path(__file__).with_name("shuffle.ico")))
+    app.iconbitmap(str(APP_DIR / "shuffle.ico"))
     app.geometry("1080x660")
     app.minsize(940, 550)
     app.configure(background="#E9EEF4")
