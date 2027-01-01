@@ -1,8 +1,12 @@
 @echo off
-set "QQ_SHUFFLE_PYTHON=D:\CodexTools\python\Scripts\pythonw.exe"
-if not exist "%QQ_SHUFFLE_PYTHON%" (
-  echo Python environment unavailable: %QQ_SHUFFLE_PYTHON%
+setlocal
+if not exist "%~dp0.venv\Scripts\python.exe" (
+  echo Set up the .venv folder and install requirements.txt as described in README.md.
   pause
   exit /b 1
 )
-start "" "%QQ_SHUFFLE_PYTHON%" "%~dp0shuffle.py"
+"%~dp0.venv\Scripts\python.exe" "%~dp0shuffle.py" %*
+if errorlevel 1 (
+  pause
+  exit /b 1
+)

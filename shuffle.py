@@ -1,5 +1,6 @@
 """Shuffle the files in a folder and let the QQ Music desktop app play them."""
 
+from argparse import ArgumentParser
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 import json
@@ -23,7 +24,7 @@ from shuffle_order import (
 )
 
 
-DEFAULT_LIBRARY = Path(r"F:\音乐")
+DEFAULT_LIBRARY = Path.home() / "Music"
 SETTINGS_FILE = Path(__file__).with_name("settings.json")
 RECENT_FILE = Path(__file__).with_name("recent.json")
 ROUND_FILE = Path(__file__).with_name("round.json")
@@ -313,7 +314,7 @@ def edit_weights(parent, folder: Path, settings: ShuffleSettings) -> ShuffleSett
     return result
 
 
-def main() -> None:
+def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
     app = tk.Tk()
     app.title("ShuffleRelay · QQ 音乐")
     app.iconbitmap(str(Path(__file__).with_name("shuffle.ico")))
@@ -347,7 +348,7 @@ def main() -> None:
     panel = tk.Frame(body, background="#FFFFFF", padx=17, pady=14)
     panel.pack(side="left", fill="both", expand=True)
 
-    folder = tk.StringVar(value=str(DEFAULT_LIBRARY))
+    folder = tk.StringVar(value=str(initial_folder.expanduser()))
     status = tk.StringVar(value="预览后再开始播放，也可以继续已保存的一轮。")
     settings = ShuffleSettings.load()
     saved_round = SavedRound.load()
@@ -363,7 +364,8 @@ def main() -> None:
         )
 
     def choose_folder() -> None:
-        selected = filedialog.askdirectory(parent=app, initialdir=folder.get())
+        initial = folder_path()
+        selected = filedialog.askdirectory(parent=app, initialdir=initial if initial.is_dir() else Path.home())
         if selected:
             folder.set(selected)
 
@@ -591,4 +593,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = ArgumentParser(description="ShuffleRelay")
+    parser.add_argument("--library", type=Path, default=DEFAULT_LIBRARY, help="initial music folder")
+    main(parser.parse_args().library)
