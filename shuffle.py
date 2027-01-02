@@ -12,7 +12,7 @@ import tempfile
 from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, ttk
-from tkinter.messagebox import showerror
+from tkinter.messagebox import askyesno, showerror
 from uuid import uuid4
 
 import pywintypes
@@ -322,6 +322,10 @@ def edit_weights(parent, folder: Path, settings: ShuffleSettings) -> ShuffleSett
 
 
 def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
+    packaged = getattr(sys, "frozen", False)
+    if packaged:
+        from updater import VERSION, check_update, download_update, restart_with_update
+
     app = tk.Tk()
     app.title("ShuffleRelay · QQ 音乐")
     app.iconbitmap(str(APP_DIR / "shuffle.ico"))
@@ -362,6 +366,8 @@ def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
     preview = None
     busy = False
     work = SimpleQueue()
+    update_checks = SimpleQueue()
+    checking_update = False
 
     def label(parent, text="", *, variable=None, size=10, bold=False, muted=False, wrap=0):
         return tk.Label(
@@ -398,6 +404,15 @@ def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
         busy = False
         if kind == "error":
             status.set(payload)
+        elif kind == "update":
+            try:
+                restart_with_update(payload, sys.argv[1:])
+            except OSError:
+                payload.candidate.unlink(missing_ok=True)
+                status.set("无法启动更新程序，请重试或从产品页下载新版。")
+            else:
+                app.destroy()
+                return
         elif kind == "preview":
             preview = payload
             status.set("可以调整本轮顺序，准备好后点「播放本轮」。")
@@ -423,6 +438,51 @@ def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
         update_buttons()
         Thread(target=run, args=(kind, operation), daemon=True).start()
         app.after(100, poll)
+
+    def check_for_updates(manual=False) -> None:
+        nonlocal checking_update
+        if busy or checking_update:
+            if not manual:
+                app.after(4000, check_for_updates)
+            return
+        checking_update = True
+        update_button.state(["disabled"])
+        if manual:
+            status.set("正在检查更新……")
+
+        def check():
+            try:
+                release = check_update()
+            except Exception:
+                update_checks.put((None, True))
+            else:
+                update_checks.put((release, False))
+
+        Thread(target=check, daemon=True).start()
+
+        def finish_check():
+            nonlocal checking_update
+            if busy or update_checks.empty():
+                app.after(350, finish_check)
+                return
+            release, failed = update_checks.get_nowait()
+            checking_update = False
+            update_buttons()
+            if release is None:
+                if manual:
+                    status.set("无法核实更新，请稍后重试。" if failed else f"当前已是最新版 {VERSION}。")
+                return
+            if askyesno(
+                "ShuffleRelay 更新",
+                f"发现版本 {release.version}（约 {release.size / 1024**2:.0f} MB）。\n下载完成后会重启 ShuffleRelay。现在更新吗？",
+                parent=app,
+            ):
+                begin("update", "正在准备下载更新……",
+                      lambda: download_update(release, lambda message: work.put(("progress", message))))
+            elif manual:
+                status.set(f"版本 {release.version} 可在下次检查时安装。")
+
+        app.after(350, finish_check)
 
     def folder_path() -> Path:
         return Path(folder.get().strip().strip('"')).expanduser()
@@ -490,6 +550,9 @@ def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
     browse.pack(fill="x")
     priorities = ttk.Button(sidebar, text="歌手优先度与排歌规则", command=configure)
     priorities.pack(fill="x", pady=(7, 0))
+    if packaged:
+        update_button = ttk.Button(sidebar, text=f"检查更新  ·  {VERSION}", command=lambda: check_for_updates(True))
+        update_button.pack(fill="x", pady=(7, 0))
     ttk.Separator(sidebar).pack(fill="x", pady=16)
     resume_button = ttk.Button(sidebar, text="继续上次", style="Primary.TButton", command=resume)
     resume_button.pack(fill="x")
@@ -537,6 +600,8 @@ def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
             (saved_button, saved_round is not None), (from_here, selected and saved_round is not None),
         ):
             widget.state(["!disabled"] if not busy and enabled else ["disabled"])
+        if packaged:
+            update_button.state(["disabled"] if busy or checking_update else ["!disabled"])
 
     def refresh() -> None:
         listing.delete(*listing.get_children())
@@ -596,6 +661,8 @@ def main(initial_folder: Path = DEFAULT_LIBRARY) -> None:
     app.protocol("WM_DELETE_WINDOW", lambda: status.set("正在处理，请稍候。") if busy else app.destroy())
     refresh()
     app.after(500, track_progress)
+    if packaged:
+        app.after(2500, check_for_updates)
     app.mainloop()
 
 

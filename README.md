@@ -20,6 +20,9 @@ ShuffleRelay 为本地音乐生成随机播放队列，再交给 QQ 音乐桌面
 - 减少重复感。尽量错开相邻的同歌手歌曲，也尽量避开上轮开头的 8 首。
 - 继续上次。保存整轮顺序，从记下的歌曲开头继续，也可手动选一首接着播。
 - 核对入队。对照本轮计划和 QQ 音乐实际入队数量，数量不一致或读不到时会提示。
+- 自动检查更新。启动时检查，也可以点「检查更新」。确认后自动下载安装并重启。v1.0.0 用户需要先从产品页下载一次新版。
+
+产品介绍与下载见 [Shrio 上的 ShuffleRelay](https://shrio.cloud/shufflerelay/)。
 
 <details>
 <summary>开发者补充</summary>
@@ -40,5 +43,13 @@ py -3.12 -m venv .venv
 ```
 
 EXE 的设置和续播记录保存在 `%LOCALAPPDATA%\ShuffleRelay`。源码运行时使用项目目录。已验证 QQ 音乐 18.37.29，客户端界面更新可能影响控件识别。实现和验证记录见 [MEMORY.md](MEMORY.md)。
+
+发布新版时先更新 `updater.py` 的版本号，再打包。发布人员使用对应私钥生成更新清单，私钥保存在仓库外。
+
+```powershell
+.\.venv\Scripts\python.exe sign_update.py .\dist\ShuffleRelay.exe <私钥路径> .\dist\update.json
+```
+
+在对应的 GitHub Release 附加 `ShuffleRelay.exe` 和 `update.json`，核对后再发布。客户端使用内置公钥校验清单，使用签名清单中的摘要校验 EXE。
 
 </details>

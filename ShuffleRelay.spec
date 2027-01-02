@@ -15,7 +15,7 @@ data = [
 data += collect_data_files("rapidocr_onnxruntime", include_py_files=True)
 data += copy_metadata("rapidocr-onnxruntime", recursive=True)
 
-for package in ("numpy", "opencv-python", "onnxruntime", "pywin32", "pillow", "shapely", "pyclipper", "pyyaml"):
+for package in ("numpy", "opencv-python", "onnxruntime", "pywin32", "pillow", "shapely", "pyclipper", "pyyaml", "cryptography"):
     distribution = metadata.distribution(package)
     for file in distribution.files or ():
         name = file.name.lower()

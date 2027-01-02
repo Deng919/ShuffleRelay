@@ -2,3 +2,4 @@ numpy
 opencv-python
 pywin32
 rapidocr-onnxruntime
+cryptography>=42
